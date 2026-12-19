@@ -1,0 +1,62 @@
+# 漫画「天気図の彼女」第1話の出し直し。2026-12-19 21:00 JST に1回だけ投稿する(manga/post_manga.py)。
+# 予定の実行は遅れることがあるので 20:10・20:40 JST に起こし、21:00 まで待ってから投稿する。投稿済みなら何もしない。
+name: manga_post
+
+on:
+  schedule:
+    - cron: "10 11 19 12 *"   # 20:10 JST
+    - cron: "40 11 19 12 *"   # 20:40 JST(予備)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "post / dry(投稿せずに中身を表示)"
+        default: dry
+
+permissions:
+  contents: write
+
+concurrency:
+  group: x_bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      X_API_KEY: ${{ secrets.X_API_KEY }}
+      X_API_SECRET: ${{ secrets.X_API_SECRET }}
+      X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+      X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
+    steps:
+      - name: 2026年12月19日だけ動かす
+        if: github.event_name == 'schedule'
+        run: |
+          [ "$(TZ=Asia/Tokyo date +%F)" = "2026-12-19" ] || { echo "対象日ではない"; exit 1; }
+      - uses: actions/checkout@v4
+      - name: 投稿済みの一覧を取ってくる
+        run: |
+          if git fetch -q origin bot-state; then git worktree add -B bot-state state origin/bot-state
+          else git worktree add --orphan -b bot-state state; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests requests-oauthlib
+      - name: 21:00 JST まで待つ
+        if: github.event_name == 'schedule'
+        run: |
+          target=$(date -u -d "2026-12-19 12:00:00" +%s); now=$(date -u +%s)
+          if [ $now -lt $target ]; then echo "$((target-now)) 秒待つ"; sleep $((target-now)); fi
+      - name: 投稿する
+        run: |
+          git -C state fetch -q origin bot-state && git -C state reset -q --hard origin/bot-state || true
+          if [ "${{ inputs.mode }}" = dry ]; then X_DRY_RUN=1 python manga/post_manga.py ep01; else python manga/post_manga.py ep01; fi
+      - name: 投稿済みの一覧を残す
+        run: |
+          cd state
+          git config user.name "x_bot"
+          git config user.email "x_bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -qm "manga $(date -u +%F_%H%M)"
+          git push -q origin bot-state
