@@ -1,0 +1,11 @@
+# sorayomi-tenki.com/a/ に .htaccess として置く(天気図アーカイブの置き場)
+Options -Indexes
+<IfModule mod_headers.c>
+  <FilesMatch "\.(pdf|webp)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "\.json$">
+    Header set Cache-Control "public, max-age=300"
+  </FilesMatch>
+</IfModule>
+AddType image/webp .webp

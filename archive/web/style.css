@@ -1,0 +1,69 @@
+:root{
+  --sky1:#5fb4ec;--sky2:#a9dcf8;--sky3:#eaf7ff;
+  --bg:#f6fbff;--card:#ffffff;--fg:#17324d;--muted:#5a7189;--line:#d7e9f6;
+  --accent:#0f7fd0;--accent2:#ff9f1c;--now:#e0302b;--save:#06c755;
+  --shadow:0 6px 24px rgba(23,80,140,.10);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;line-height:1.6}
+.wrap{max-width:1200px;margin:0 auto;padding:0 16px}
+a{color:var(--accent)}
+.muted{color:var(--muted)}
+header{background:linear-gradient(180deg,var(--sky1),var(--sky2));box-shadow:var(--shadow)}
+.bar{display:flex;align-items:center;justify-content:space-between;height:56px}
+.brand{color:#fff;font-weight:bold;font-size:20px;text-decoration:none;letter-spacing:.05em}
+.brand small{font-size:11px;margin-left:6px;opacity:.85}
+nav a{color:#fff;text-decoration:none;margin-left:16px;font-weight:bold;font-size:14px}
+h1{font-size:22px;margin:22px 0 4px}
+h2{font-size:18px;margin:26px 0 8px}
+.lead{margin:0 0 14px;color:var(--muted);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:14px}
+
+/* カレンダー */
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.tag{border:1px solid var(--accent2);color:#a65f00;background:#fff;border-radius:999px;padding:2px 12px;font-size:13px;cursor:pointer;font-family:inherit}
+.tag.on{background:var(--accent2);color:#fff}
+.months{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.month h3{margin:0 0 8px;font-size:16px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;font-size:12px;text-align:center}
+.cal .w{color:var(--muted);font-weight:bold}
+.cal .w:first-child{color:var(--now)}
+.cal .d{display:block;padding:5px 0 3px;border-radius:8px;color:var(--muted);text-decoration:none;background:var(--bg)}
+.cal a.d{color:var(--fg);background:var(--sky3);font-weight:bold}
+.cal a.d:hover{background:var(--sky2)}
+.cal a.d i{display:block;height:4px;margin:2px 6px 0;border-radius:2px;background:var(--accent)}
+.cal a.d.ev{outline:2px solid var(--accent2)}
+.cal a.d.dim{opacity:.3}
+.events{list-style:none;padding:0;margin:0}
+.events li{padding:6px 0;border-top:1px dashed var(--line)}
+.events li:first-child{border-top:0}
+
+/* 1日の表 */
+.daynav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.btn{display:inline-block;padding:7px 14px;border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font-weight:bold;font-size:14px;border:0;cursor:pointer;font-family:inherit}
+.btn.sub{background:#fff;color:var(--accent);border:1px solid var(--accent)}
+.btn[disabled],.btn.off{opacity:.35;pointer-events:none}
+.scroll{overflow-x:auto}
+table.day{border-collapse:separate;border-spacing:4px;font-size:12px}
+table.day th{font-weight:bold;color:var(--muted);white-space:nowrap;vertical-align:bottom;text-align:left}
+table.day th.grp{color:var(--fg);font-size:13px;border-bottom:2px solid var(--line)}
+table.day td.t,table.day th.t{position:sticky;left:0;background:var(--bg);z-index:1;white-space:nowrap;font-weight:bold;padding-right:6px}
+table.day td.t span{display:block;font-weight:normal;color:var(--muted)}
+table.day td{vertical-align:top}
+table.day td a{display:block;width:150px}
+table.day td img{display:block;width:150px;height:auto;border-radius:6px;border:1px solid var(--line);background:#fff}
+table.day td.no{width:150px}
+
+/* 閲覧 */
+.viewer{display:grid;gap:14px}
+.viewer.two{grid-template-columns:1fr 1fr}
+.pane .head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.pane .when{font-weight:bold;font-size:16px}
+.pane .when small{display:block;font-weight:normal;color:var(--muted);font-size:13px}
+.pane select{font-family:inherit;font-size:14px;padding:6px;border-radius:8px;border:1px solid var(--line)}
+.pane img{display:block;width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:8px}
+.pane .missing{padding:60px 10px;text-align:center;color:var(--muted);background:#fff;border:1px dashed var(--line);border-radius:8px}
+.keys{font-size:12px;color:var(--muted);margin:6px 0 0}
+@media (max-width:760px){.viewer.two{grid-template-columns:1fr}}
+
+footer{margin-top:56px;background:linear-gradient(180deg,var(--bg),var(--sky3));padding:28px 0 36px;font-size:12px;color:var(--muted)}
