@@ -10,8 +10,11 @@ const CHARTS = [
   { id: "FSAS24", grp: "地上", name: "地上 24時間予想", sub: "FSAS24", fc: 24 },
   { id: "FSAS48", grp: "地上", name: "地上 48時間予想", sub: "FSAS48", fc: 48 },
   { id: "AUPA20", grp: "高層 実況", name: "200hPa", sub: "AUPA20" },
-  { id: "AUPQ35", grp: "高層 実況", name: "300・500hPa", sub: "AUPQ35" },
-  { id: "AUPQ78", grp: "高層 実況", name: "700・850hPa", sub: "AUPQ78" },
+  // AUPQ35・AUPQ78 は上下2段の図なので、気圧面ごとに切り分けて見せる(src=元の図、crop=ページの高さに対する上端・下端)
+  { id: "AUPQ35_300", src: "AUPQ35", crop: [0.033, 0.5122], grp: "高層 実況", name: "300hPa", sub: "AUPQ35" },
+  { id: "AUPQ35_500", src: "AUPQ35", crop: [0.5122, 1], grp: "高層 実況", name: "500hPa", sub: "AUPQ35" },
+  { id: "AUPQ78_700", src: "AUPQ78", crop: [0.033, 0.5122], grp: "高層 実況", name: "700hPa", sub: "AUPQ78" },
+  { id: "AUPQ78_850", src: "AUPQ78", crop: [0.5122, 1], grp: "高層 実況", name: "850hPa", sub: "AUPQ78" },
   { id: "AXFE578", grp: "高層 実況", name: "500渦度／850気温・700上昇流", sub: "AXFE578" },
   { id: "FUPA302", grp: "数値予報", name: "300hPa 24時間", sub: "FUPA302", fc: 24 },
   { id: "FXFE502", grp: "数値予報", name: "500渦度／地上 12・24h", sub: "FXFE502", fc: 12 },
@@ -21,8 +24,20 @@ const CHARTS = [
   { id: "FXFE5784", grp: "数値予報", name: "500気温・700湿数／850 36・48h", sub: "FXFE5784", fc: 36 },
   { id: "FXFE577", grp: "数値予報", name: "500気温・700湿数／850 72h", sub: "FXFE577", fc: 72 },
   { id: "FXJP854", grp: "数値予報", name: "850相当温位・風 12〜48h", sub: "FXJP854", fc: 12 },
+  { id: "KAISETSU", grp: "解説", name: "1日2回・全ページ", sub: "短期予報解説資料", doc: true },
 ];
 const CH = Object.fromEntries(CHARTS.map((c) => [c.id, c]));
+CH.AUPQ35 = CH.AUPQ35_300; CH.AUPQ78 = CH.AUPQ78_700; // 古いリンク(#/v/…/AUPQ35)も開けるように
+const SRC = (id) => (CH[id] && CH[id].src) || id;
+const PAGE_R = 1060.23 / 725.67; // AUPQ35・78 の PDF の縦横比
+// 切り分けた図: 枠で上下を隠して1面だけ見せる
+function pic(url, id, alt, lazy) {
+  const c = CH[id];
+  const tag = `<img${lazy ? ' loading="lazy"' : ""} src="${url}" alt="${esc(alt)}"`;
+  if (!c || !c.crop) return tag + ">";
+  const [a, b] = c.crop;
+  return `<span class="crop" style="aspect-ratio:1/${((b - a) * PAGE_R).toFixed(4)}">${tag} style="top:${(-a / (b - a) * 100).toFixed(3)}%"></span>`;
+}
 
 const app = document.getElementById("app");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -47,7 +62,8 @@ const jstLabel = (d, t) => {
 let DAYS = null;
 const dayCache = {};
 async function getJSON(url) {
-  const r = await fetch(url, { cache: "no-cache" });
+  // サーバー側のキャッシュを通さないよう、10分ごとに変わる印を付けて読む
+  const r = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Math.floor(Date.now() / 600e3), { cache: "no-cache" });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.json();
 }
@@ -65,12 +81,12 @@ async function events() {
   return EVENTS;
 }
 const path = (d, t, id) => `${d.replace(/-/g, "/")}/${t}/${id}`;
-const img = (d, t, id) => `${BASE}${path(d, t, id)}.webp`;
-const thumb = (d, t, id) => `${BASE}thumb/${path(d, t, id)}.webp`;
-const pdf = (d, t, id) => `${BASE}${path(d, t, id)}.pdf`;
+const img = (d, t, id) => `${BASE}${path(d, t, SRC(id))}.webp`;
+const thumb = (d, t, id) => `${BASE}thumb/${path(d, t, SRC(id))}.webp`;
+const pdf = (d, t, id) => `${BASE}${path(d, t, SRC(id))}.pdf`;
 
 async function has(d, t, id) {
-  return !!((await day(d)).times[t] || {})[id];
+  return !!((await day(d)).times[t] || {})[SRC(id)];
 }
 
 // 同じ図の前(dir=-1)・後(dir=+1)の時刻を探す。見つからなければ null
@@ -85,7 +101,7 @@ async function step(d, t, id, dir) {
   for (let n = 0; n < 20 && i >= 0 && i < keys.length; n++, i += dir) {
     const dd = keys[i];
     const idx = await day(dd);
-    const ts = Object.keys(idx.times).filter((x) => idx.times[x][id]).sort();
+    const ts = Object.keys(idx.times).filter((x) => idx.times[x][SRC(id)]).sort();
     const cand = dir > 0 ? ts.filter((x) => dd > d || x > t) : ts.filter((x) => dd < d || x < t).reverse();
     if (cand.length) return [dd, cand[0]];
   }
@@ -164,14 +180,34 @@ async function viewCalendar() {
   }));
 }
 
+// その日の天気(概況の文章・主な地点・全国の極値) a/day/日付.json
+const fmt = (v, u) => (v === null || v === undefined ? "—" : `${v}${u || ""}`);
+function gaikyoHTML(g) {
+  if (!g || (!g.text && !g.cities && !g.extremes)) return "";
+  const t = g.text;
+  const ex = g.extremes || {};
+  const exItems = [["tmax", "最高気温"], ["tmin", "最低気温"], ["prec", "日降水量"], ["snow", "積雪の深さ"], ["wind", "最大風速"]]
+    .filter(([k]) => ex[k] && ex[k].top && ex[k].top.length)
+    .map(([k, lab]) => `<div class="ex"><b>${lab}</b>${ex[k].top.slice(0, 3).map((e, i) =>
+      `<span>${i + 1}. ${esc(e.name)}<small>（${esc(e.pref.replace(/地方$/, ""))}）</small> ${e.v}${esc(ex[k].unit)}${e.dir ? " " + esc(e.dir) : ""}</span>`).join("")}</div>`).join("");
+  const rows = (g.cities || []).map((c) => `<tr><th>${esc(c.name)}</th><td>${esc(c.day || "—")}</td><td>${esc(c.night || "—")}</td>
+      <td class="n hi">${fmt(c.tmax)}</td><td class="n lo">${fmt(c.tmin)}</td><td class="n">${c.prec === null ? "—" : c.prec}</td><td class="n">${fmt(c.snowdepth)}</td></tr>`).join("");
+  return `<section class="card gaikyo">
+    <h2>この日の天気</h2>
+    ${t ? `<p class="midashi">${esc(t.title)}</p><p class="honbun">${esc(t.body)}</p><p class="by">${esc(t.by || "")}</p>` : `<p class="muted">概況の文章はまだありません。</p>`}
+    ${exItems ? `<h3>全国の記録（アメダス・上位3地点）</h3><div class="exs">${exItems}</div>` : ""}
+    ${rows ? `<h3>主な地点</h3><div class="scroll"><table class="cities"><tr><th></th><th>昼(6〜18時)</th><th>夜(18〜翌6時)</th><th>最高℃</th><th>最低℃</th><th>降水mm</th><th>積雪cm</th></tr>${rows}</table></div>` : ""}
+  </section>`;
+}
+
 // 1日の表
 async function viewDay(d) {
-  const [ds, idx, evs] = await Promise.all([days(), day(d), events()]);
+  const [ds, idx, evs, g] = await Promise.all([days(), day(d), events(), getJSON(`${BASE}day/${d}.json`).catch(() => null)]);
   const keys = Object.keys(ds).sort();
   const i = keys.indexOf(d);
   const prev = keys[i - 1], next = keys[i + 1];
   const times = Object.keys(idx.times).sort();
-  const cols = CHARTS.filter((c) => times.some((t) => idx.times[t][c.id]));
+  const cols = CHARTS.filter((c) => times.some((t) => idx.times[t][SRC(c.id)]));
   const grps = [];
   for (const c of cols) {
     if (grps.length && grps[grps.length - 1].g === c.grp) grps[grps.length - 1].n++;
@@ -179,8 +215,8 @@ async function viewDay(d) {
   }
   const ev = evs.filter((e) => e.date <= d && d <= (e.end || e.date));
   const rows = times.map((t) => `<tr><td class="t">${shortLabel(t)}<span>${jstLabel(d, t)}</span></td>${cols.map((c) =>
-    idx.times[t][c.id]
-      ? `<td><a href="#/v/${d}/${t}/${c.id}"><img loading="lazy" src="${thumb(d, t, c.id)}" alt="${esc(c.sub)} ${t}"></a></td>`
+    idx.times[t][SRC(c.id)]
+      ? `<td><a href="#/v/${d}/${t}/${c.id}">${pic(thumb(d, t, c.id), c.id, c.sub + " " + t, true)}</a></td>`
       : `<td class="no"></td>`).join("")}</tr>`).join("");
   app.innerHTML = `<h1>${dayTitle(d)}の天気図</h1>
     ${ev.map((e) => `<p class="lead">事例：${esc(e.title)}（${esc((e.tags || []).join("・"))}）${e.note ? " " + esc(e.note) : ""}</p>`).join("")}
@@ -193,7 +229,8 @@ async function viewDay(d) {
     <div class="scroll card"><table class="day">
       <tr><th class="t"></th>${grps.map((g) => `<th class="grp" colspan="${g.n}">${esc(g.g)}</th>`).join("")}</tr>
       <tr><th class="t">時刻</th>${cols.map((c) => `<th>${esc(c.sub)}<br><span class="muted">${esc(c.name)}</span></th>`).join("")}</tr>
-      ${rows}</table></div>` : "<p>この日の図はありません。</p>"}`;
+      ${rows}</table></div>` : "<p>この日の図はありません。</p>"}
+    ${gaikyoHTML(g)}`;
 }
 
 // 図1枚(またはペインの片方)
@@ -201,7 +238,8 @@ async function renderPane(el, st, onmove) {
   const [d, t, id] = st;
   const c = CH[id] || { id, name: id, sub: id };
   const ok = await has(d, t, id);
-  const timesHere = Object.keys((await day(d)).times[t] || {});
+  const there = Object.keys((await day(d)).times[t] || {});
+  const timesHere = CHARTS.map((x) => x.id).filter((x) => there.includes(SRC(x)));
   const valid = !c.fc ? "" : c.id.startsWith("FSAS")
     ? `<small>予想の時刻 ${label(...addH(d, t, c.fc))}／初期値 ${label(d, t)}</small>`
     : `<small>初期値 ${label(d, t)}</small>`;
@@ -211,8 +249,8 @@ async function renderPane(el, st, onmove) {
       <select>${CHARTS.map((x) => `<option value="${x.id}"${x.id === id ? " selected" : ""}${timesHere.includes(x.id) ? "" : " disabled"}>${esc(x.sub)}　${esc(x.name)}</option>`).join("")}</select>
       ${ok ? `<a class="btn sub" href="${pdf(d, t, id)}" target="_blank" rel="noopener">PDF 原本</a>` : ""}
     </div>
-    <div class="when">${esc(c.sub)}　${c.fc ? "" : label(d, t)}${valid}</div>
-    ${ok ? `<a href="${img(d, t, id)}" target="_blank" rel="noopener"><img src="${img(d, t, id)}" alt="${esc(c.sub)} ${esc(label(d, t))}"></a>`
+    <div class="when">${esc(c.sub)}${c.crop ? " " + esc(c.name) : ""}　${c.fc ? "" : label(d, t)}${valid}</div>
+    ${ok ? `<a href="${img(d, t, id)}" target="_blank" rel="noopener">${pic(img(d, t, id), id, c.sub + " " + label(d, t))}</a>`
       : `<div class="missing">この時刻の ${esc(c.sub)} はありません。<br>◀ ▶ で近い時刻へ移れます。</div>`}`;
   const move = async (dir) => {
     const s = await step(d, t, id, dir);

@@ -35,6 +35,8 @@ from email.utils import parsedate_to_datetime
 WXCHART = "https://www.data.jma.go.jp/yoho/data/wxchart/quick/"
 WXLIST = "https://www.jma.go.jp/bosai/weather_map/data/list.json"
 NWPMAP = "https://www.jma.go.jp/bosai/numericmap/data/nwpmap/"
+# 短期予報解説資料(1日2回、最新だけが同じ名前で上書きされる)
+KAISETSU = "https://www.data.jma.go.jp/yoho/data/jishin/kaisetsu_tanki_latest.pdf"
 UA = {"User-Agent": "Mozilla/5.0 (sorayomi archive)"}
 
 VIEW_W = 2000   # 見る用の幅(px)
@@ -162,16 +164,25 @@ class Index:
 
 # ---------- 画像 ----------
 
-def render(pdf, width):
+def render(pdf, width, allpages=False):
+    """1ページ目(allpages なら全ページを縦につないだもの)を幅 width の WebP にする。"""
     try:
         import pymupdf
         from PIL import Image
     except ImportError:  # エックスサーバー(Python 3.6・pip不可)では gs と cwebp で作る
-        return render_gs(pdf, width)
-    page = pymupdf.open(stream=pdf, filetype="pdf")[0]
-    dpi = max(36, round(72 * width / page.rect.width))
-    pix = page.get_pixmap(dpi=dpi)
-    img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+        return render_gs(pdf, width, allpages)
+    doc = pymupdf.open(stream=pdf, filetype="pdf")
+    pages = list(doc) if allpages else [doc[0]]
+    ims = []
+    for page in pages:
+        dpi = max(36, round(72 * width / page.rect.width))
+        pix = page.get_pixmap(dpi=dpi)
+        ims.append(Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB"))
+    img = Image.new("RGB", (max(i.width for i in ims), sum(i.height for i in ims)), "white")
+    y = 0
+    for i in ims:
+        img.paste(i, (0, y))
+        y += i.height
     if img.width > width:
         img = img.resize((width, round(img.height * width / img.width)), Image.LANCZOS)
     out = io.BytesIO()
@@ -179,8 +190,8 @@ def render(pdf, width):
     return out.getvalue()
 
 
-def render_gs(pdf, width):
-    """PyMuPDF がない所用。1ページ目を Ghostscript で PNG にし、cwebp で幅 width の WebP にする。"""
+def render_gs(pdf, width, allpages=False):
+    """PyMuPDF がない所用。Ghostscript で PNG にし(全ページなら ImageMagick で縦につなぐ)、cwebp で幅 width の WebP にする。"""
     import subprocess
     import tempfile
     m = re.search(rb"/MediaBox\s*\[\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)", pdf)
@@ -190,23 +201,28 @@ def render_gs(pdf, width):
         src, png, webp = (os.path.join(d, n) for n in ("in.pdf", "p.png", "o.webp"))
         with open(src, "wb") as f:
             f.write(pdf)
-        subprocess.run(["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=png16m",
-                        "-dFirstPage=1", "-dLastPage=1", "-dTextAlphaBits=4", "-dGraphicsAlphaBits=4",
-                        "-r%d" % dpi, "-o", png, src], check=True, stdout=subprocess.DEVNULL)
+        pages = [] if allpages else ["-dFirstPage=1", "-dLastPage=1"]
+        out = os.path.join(d, "p%03d.png") if allpages else png
+        subprocess.run(["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=png16m"] + pages +
+                       ["-dTextAlphaBits=4", "-dGraphicsAlphaBits=4", "-r%d" % dpi, "-o", out, src],
+                       check=True, stdout=subprocess.DEVNULL)
+        if allpages:
+            parts = sorted(os.path.join(d, n) for n in os.listdir(d) if re.match(r"p\d{3}\.png$", n))
+            subprocess.run(["convert"] + parts + ["-append", png], check=True)
         subprocess.run(["cwebp", "-quiet", "-q", "82", "-m", "5", "-resize", str(width), "0", png, "-o", webp],
                        check=True, stdout=subprocess.DEVNULL)
         with open(webp, "rb") as f:
             return f.read()
 
 
-def save_chart(store, index, t, name, pdf, lm, dry):
+def save_chart(store, index, t, name, pdf, lm, dry, allpages=False):
     k = tkey(t)
     print(f"{t:%Y-%m-%d %H%MZ}  {name}")
     if dry:
         print(f"  {k}/{name}.pdf / .webp / thumb")
         return
     store.put(f"{k}/{name}.pdf", pdf, "application/pdf")
-    store.put(f"{k}/{name}.webp", render(pdf, VIEW_W), "image/webp")
+    store.put(f"{k}/{name}.webp", render(pdf, VIEW_W, allpages), "image/webp")
     store.put(f"thumb/{k}/{name}.webp", render(pdf, THUMB_W), "image/webp")
     index.add(t, name, lm)
     index.saved += 1
@@ -257,6 +273,17 @@ def collect_fsas(store, index, dry):
             continue
         pdf, lm = get(url)
         save_chart(store, index, init, name, pdf, lm, dry)
+
+
+def collect_kaisetsu(store, index, dry):
+    """短期予報解説資料。00UTC・12UTC 初期値をもとに 6時間ほどあとに出るので、更新時刻の6時間前を含む 00/12UTC の行に置く。"""
+    _, lm = get(KAISETSU, "HEAD")
+    b = lm_utc(lm) - timedelta(hours=6)
+    t = b.replace(hour=b.hour // 12 * 12, minute=0, second=0, microsecond=0)
+    if index.has(t, "KAISETSU", lm):
+        return
+    pdf, lm = get(KAISETSU)
+    save_chart(store, index, t, "KAISETSU", pdf, lm, dry, allpages=True)
 
 
 def collect_nwp(store, index, dry):
@@ -313,7 +340,7 @@ def main():
     ap.add_argument("--local")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--asas-from", help="YYYY-MM-DD から ASAS をさかのぼって取る")
-    ap.add_argument("--only", choices=["asas", "fsas", "nwp"])
+    ap.add_argument("--only", choices=["asas", "fsas", "nwp", "kaisetsu"])
     ap.add_argument("--push-local", metavar="DIR")
     a = ap.parse_args()
     if a.push_local:
@@ -326,7 +353,8 @@ def main():
     errors = 0
     for kind, fn in (("asas", lambda: collect_asas(store, index, a.dry_run, since)),
                      ("fsas", lambda: collect_fsas(store, index, a.dry_run)),
-                     ("nwp", lambda: collect_nwp(store, index, a.dry_run))):
+                     ("nwp", lambda: collect_nwp(store, index, a.dry_run)),
+                     ("kaisetsu", lambda: collect_kaisetsu(store, index, a.dry_run))):
         if a.only and a.only != kind:
             continue
         try:
