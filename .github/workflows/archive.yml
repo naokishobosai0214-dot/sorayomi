@@ -1,5 +1,6 @@
 # 気象庁の天気図(地上・高層実況・数値予報)を原本のまま エックスサーバー(sorayomi-tenki.com の /a/)にためる。
-# 30分ごと。サーバーから目録(/a/index/)だけ取り寄せ → archive/collect.py --local で新しい図だけ作る → rsync で送る。
+# 【2026-12-21 停止中】エックスサーバーの SSH は国外アクセス制限で GitHub から入れないため、収集はサーバーの cron(archive/xserver_run.sh)で行う。
+# 以下は GitHub から送る場合の旧手順。
 # 保存済みの図は更新時刻(Last-Modified)で見分けて取り直さない。サーバー側のファイルは消さない(--delete なし)。
 name: archive
 

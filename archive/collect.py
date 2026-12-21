@@ -163,8 +163,11 @@ class Index:
 # ---------- 画像 ----------
 
 def render(pdf, width):
-    import pymupdf
-    from PIL import Image
+    try:
+        import pymupdf
+        from PIL import Image
+    except ImportError:  # エックスサーバー(Python 3.6・pip不可)では gs と cwebp で作る
+        return render_gs(pdf, width)
     page = pymupdf.open(stream=pdf, filetype="pdf")[0]
     dpi = max(36, round(72 * width / page.rect.width))
     pix = page.get_pixmap(dpi=dpi)
@@ -174,6 +177,26 @@ def render(pdf, width):
     out = io.BytesIO()
     img.save(out, "WEBP", quality=82, method=5)
     return out.getvalue()
+
+
+def render_gs(pdf, width):
+    """PyMuPDF がない所用。1ページ目を Ghostscript で PNG にし、cwebp で幅 width の WebP にする。"""
+    import subprocess
+    import tempfile
+    m = re.search(rb"/MediaBox\s*\[\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)", pdf)
+    pts = float(m.group(1)) if m else 842.0
+    dpi = max(36, int(72 * width / pts) + 1)
+    with tempfile.TemporaryDirectory() as d:
+        src, png, webp = (os.path.join(d, n) for n in ("in.pdf", "p.png", "o.webp"))
+        with open(src, "wb") as f:
+            f.write(pdf)
+        subprocess.run(["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=png16m",
+                        "-dFirstPage=1", "-dLastPage=1", "-dTextAlphaBits=4", "-dGraphicsAlphaBits=4",
+                        "-r%d" % dpi, "-o", png, src], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["cwebp", "-quiet", "-q", "82", "-m", "5", "-resize", str(width), "0", png, "-o", webp],
+                       check=True, stdout=subprocess.DEVNULL)
+        with open(webp, "rb") as f:
+            return f.read()
 
 
 def save_chart(store, index, t, name, pdf, lm, dry):
